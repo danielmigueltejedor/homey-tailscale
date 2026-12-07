@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: sync-tailscale-main
@@ -23,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          token: ${{ secrets.SYNC_PR_TOKEN || github.token }}
           persist-credentials: true
       - uses: actions/setup-python@v5
         with:
@@ -30,15 +32,48 @@ jobs:
       - name: Test updater before downloading upstream executables
         run: python -m unittest discover -s tests -v
       - name: Synchronize with latest stable ARM64 release
-        run: python scripts/sync_tailscale.py
-      - name: Commit changed binaries and version marker
+        run: python scripts/sync_tailscale.py --bump-homey
+      - name: Verify updated repository
         run: |
-          if git diff --quiet -- bin/aarch64/ README.md; then
+          if git diff --quiet -- bin/aarch64/ README.md app.json .homeychangelog.json; then
             echo 'Tailscale already current'
             exit 0
           fi
+          git diff --check
+          python -m compileall -q app.py api.py drivers scripts tests
+          python -m unittest discover -s tests -v
+      - name: Open or update pull request for synced binaries
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PR_TOKEN || github.token }}
+        run: |
+          if git diff --quiet -- bin/aarch64/ README.md app.json .homeychangelog.json; then
+            echo 'Tailscale already current'
+            exit 0
+          fi
+          ts_version="$(tr -d '[:space:]' < bin/aarch64/VERSION)"
+          app_version="$(python -c 'import json; print(json.load(open("app.json"))["version"])')"
+          branch="chore/sync-tailscale"
+          git checkout -B "$branch"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add bin/aarch64/tailscale bin/aarch64/tailscaled bin/aarch64/VERSION README.md
-          git commit -m "chore: sync bundled Tailscale stable binaries"
-          git push
+          git add bin/aarch64/tailscale bin/aarch64/tailscaled bin/aarch64/VERSION README.md app.json .homeychangelog.json
+          git commit -m "chore: sync Tailscale ${ts_version} and bump Homey to ${app_version}"
+          git push --force origin "HEAD:${branch}"
+
+          title="chore: update bundled Tailscale to ${ts_version} (Homey ${app_version})"
+          body="Automated weekly sync from pkgs.tailscale.com (SHA-256 and AArch64 ELF verified).
+
+          - Tailscale: \`${ts_version}\`
+          - Homey app version: \`${app_version}\`
+
+          Merging this PR triggers \`Prepare Homey App Store release\` to validate and package the store-ready archive."
+
+          existing="$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "$existing" ]]; then
+            gh pr edit "$existing" --title "$title" --body "$body"
+            pr_number="$existing"
+          else
+            pr_url="$(gh pr create --base main --head "$branch" --title "$title" --body "$body")"
+            pr_number="${pr_url##*/}"
+          fi
+          gh pr merge "$pr_number" --auto --squash || true

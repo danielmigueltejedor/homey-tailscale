@@ -106,6 +106,6 @@ Triggers, conditions and actions are available for connect / disconnect / reconn
 ## Development
 
 - Runtime: Homey SDK 3, Python
-- Binaries: `bin/aarch64/` Tailscale 1.104.2
-- Bundled stable binaries are checked weekly by GitHub Actions (`.github/workflows/sync-tailscale.yml`). Publishing a new Homey app version is still required to deliver refreshed binaries to installed Homeys.
+- Binaries: `bin/aarch64/` Tailscale 1.106.4
+- Bundled stable binaries are checked weekly by GitHub Actions (`.github/workflows/sync-tailscale.yml`), verified against official SHA-256 checksums, and proposed via a pull request (respecting `main` branch protection) with an automatic Homey patch version bump. Because `/app` is read-only inside Homey Pro and App Store apps cannot download executables at runtime, publishing the new Homey app version is still required to deliver refreshed binaries to installed Homeys.
 - Settings UI: `settings/index.html` (English by default; Spanish if Homey language is `es`)
